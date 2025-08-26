@@ -1,213 +1,105 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Emoji Dog Runner 🐕</title>
-<style>
-  :root{
-    --w: 720px;
-    --h: 260px;
-    --ground: 28px;
-    --speed: 6; /* higher = faster */
-  }
-  body{
-    margin:0; display:flex; align-items:center; justify-content:center; min-height:100svh;
-    font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background:#0b1220; color:#e6edf3;
-  }
-  .wrap{ display:grid; gap:10px; place-items:center; }
-  .hud{ display:flex; gap:16px; align-items:center; font-weight:700; }
-  .hud .pill{ background:#16233b; padding:6px 10px; border-radius:999px; }
-  .btn{ appearance:none; border:0; background:#334155; color:#e6edf3; padding:8px 14px; border-radius:12px; font-weight:700; cursor:pointer; }
-  .btn:disabled{ opacity:.6; cursor:not-allowed; }
-
-  #game{
-    width: min(100vw - 24px, var(--w));
-    aspect-ratio: var(--w)/var(--h);
-    background: linear-gradient(#0e1a33, #07234b);
-    border-radius: 16px; position: relative; overflow: hidden;
-    box-shadow: 0 20px 50px rgba(0,0,0,.4), inset 0 -80px 120px rgba(0,0,0,.25);
-    user-select:none; -webkit-user-select:none; touch-action: manipulation;
-  }
-  .ground{ position:absolute; left:0; right:0; bottom:0; height: var(--ground);
-    background: repeating-linear-gradient(90deg,#0b172f 0 14px,#0a1e40 14px 28px);
-    border-top: 2px solid rgba(255,255,255,.08);
-  }
-  .dog, .ob, .bone{ position:absolute; font-size:42px; line-height:1; }
-  .dog{ bottom: var(--ground); left: 42px; transform: translateY(0); filter: drop-shadow(0 6px 4px rgba(0,0,0,.35)); }
-  .ob{ bottom: calc(var(--ground)); right: -60px; }
-  .bone{ bottom: calc(var(--ground) + 120px); right: -60px; }
-
-  #msg{ position:absolute; inset:0; display:grid; place-items:center; text-align:center; background: rgba(2,9,20,.55);
-        opacity:0; pointer-events:none; transition:.25s ease; padding: 18px; }
-  #msg.show{ opacity:1; pointer-events:auto; }
-  #msg h2{ margin:0 0 10px; }
-  #msg p{ margin:0 0 14px; opacity:.9; }
-
-  /* Simple running wiggle */
-  @keyframes wiggle{ 0%,100%{ transform: translateY(0) } 50%{ transform: translateY(2px) } }
-  .running .dog{ animation: wiggle .3s linear infinite; }
-</style>
+  <meta charset="UTF-8">
+  <title>Dog Runner Game</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      background: linear-gradient(skyblue, lightgreen);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      margin: 0;
+    }
+    #gameArea {
+      position: relative;
+      width: 600px;
+      height: 200px;
+      background: #c8e6c9;
+      border: 2px solid #333;
+      overflow: hidden;
+    }
+    #dog {
+      position: absolute;
+      bottom: 10px;
+      left: 20px;
+      font-size: 3rem;
+    }
+    .obstacle {
+      position: absolute;
+      bottom: 10px;
+      right: -60px;
+      font-size: 3rem;
+      animation: moveLeft 3s linear infinite;
+    }
+    @keyframes moveLeft {
+      from { right: -60px; }
+      to { right: 660px; }
+    }
+    #score {
+      margin-top: 10px;
+      font-weight: bold;
+      font-size: 1.2rem;
+    }
+  </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="hud">
-    <div class="pill">Score: <span id="score">0</span></div>
-    <div class="pill">Best: <span id="best">0</span></div>
-    <button id="play" class="btn">▶️ Play (Space / Tap)</button>
+  <h1>🐶 Dog Runner</h1>
+  <div id="gameArea">
+    <div id="dog">🐕</div>
+    <div class="obstacle">🌲</div>
   </div>
+  <p id="score">Score: 0</p>
 
-  <div id="game" aria-label="Emoji Dog Runner Game" role="application">
-    <div id="msg" class="show">
-      <div>
-        <h2>Emoji Dog Runner 🐕</h2>
-        <p>Press <b>Space</b> or <b>Tap</b> to jump. Avoid the 🌵/🌲. Grab 🦴 for bonus!</p>
-        <button id="startBtn" class="btn">Start</button>
-      </div>
-    </div>
-    <span id="dog" class="dog" aria-label="dog">🐕</span>
-    <div class="ground"></div>
-  </div>
+  <script>
+    const dog = document.getElementById("dog");
+    const obstacle = document.querySelector(".obstacle");
+    const scoreDisplay = document.getElementById("score");
+    let jumping = false;
+    let score = 0;
 
-  <small>Tip: short press = short hop, hold = higher jump.</small>
-</div>
+    document.addEventListener("keydown", () => {
+      if (!jumping) jump();
+    });
 
-<script>
-(() => {
-  const el = s => document.querySelector(s);
-  const game = el('#game');
-  const dog = el('#dog');
-  const msg = el('#msg');
-  const scoreEl = el('#score');
-  const bestEl = el('#best');
-  const playBtn = el('#play');
-  const startBtn = el('#startBtn');
-
-  let running = false;
-  let tPrev = 0;
-  let vx = 140 + 20*Number(getComputedStyle(document.documentElement).getPropertyValue('--speed')); // pixels/sec obstacle speed
-  let gravity = 1500; // px/s^2
-  let jumpV = 530; // initial jump velocity
-  let y = 0; // vertical position from ground
-  let vy = 0; // vertical velocity
-  let pressed = false;
-  let obstacles = []; // moving objs right->left
-  let bones = [];
-  let spawnTimer = 0;
-  let score = 0;
-  let best = Number(localStorage.getItem('dog-best')||0);
-  bestEl.textContent = best;
-
-  function reset(){
-    // clear mobs
-    obstacles.forEach(o=>o.remove());
-    bones.forEach(b=>b.remove());
-    obstacles = []; bones = [];
-    score = 0; scoreEl.textContent = score;
-    y = 0; vy = 0; dog.style.transform = 'translateY(0)';
-    spawnTimer = 0;
-  }
-
-  function start(){
-    reset();
-    running = true; game.classList.add('running'); msg.classList.remove('show');
-    tPrev = performance.now();
-    requestAnimationFrame(loop);
-  }
-
-  function end(){
-    running = false; game.classList.remove('running');
-    if(score > best){ best = score; localStorage.setItem('dog-best', best); bestEl.textContent = best; }
-    msg.classList.add('show');
-    msg.innerHTML = `<div><h2>Game Over 💥</h2><p>Score: <b>${score}</b> · Best: <b>${best}</b></p><button class="btn" id="again">Play Again</button></div>`;
-    msg.querySelector('#again').addEventListener('click', start);
-  }
-
-  function spawnObstacle(){
-    const ob = document.createElement('span');
-    ob.className = 'ob';
-    ob.textContent = Math.random() < 0.6 ? '🌵' : '🌲';
-    ob.style.right = '-60px';
-    game.appendChild(ob);
-    obstacles.push(ob);
-  }
-  function spawnBone(){
-    const b = document.createElement('span');
-    b.className = 'bone';
-    b.textContent = '🦴';
-    b.style.right = '-60px';
-    b.style.bottom = `calc(var(--ground) + ${80 + Math.random()*70|0}px)`;
-    game.appendChild(b);
-    bones.push(b);
-  }
-
-  function rect(e){ return e.getBoundingClientRect(); }
-  function overlap(a,b){ return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom); }
-
-  function loop(t){
-    if(!running) return;
-    const dt = Math.min(0.032, (t - tPrev)/1000); // clamp delta
-    tPrev = t;
-    // physics
-    vy -= gravity * dt; // upward is positive in our y var; translate to CSS later
-    if(pressed && y === 0){ vy = jumpV; } // jump impulse from ground
-    y = Math.max(0, y + vy * dt);
-    if(y === 0 && vy < 0) vy = 0; // landed
-    dog.style.transform = `translateY(${y * -1}px)`; // CSS up is negative
-
-    // spawn logic
-    spawnTimer -= dt;
-    if(spawnTimer <= 0){
-      spawnObstacle();
-      if(Math.random() < 0.4) spawnBone();
-      spawnTimer = 0.9 + Math.random()*0.9; // 0.9-1.8s
+    function jump() {
+      jumping = true;
+      let jumpHeight = 0;
+      const up = setInterval(() => {
+        if (jumpHeight >= 80) {
+          clearInterval(up);
+          const down = setInterval(() => {
+            if (jumpHeight <= 0) {
+              clearInterval(down);
+              jumping = false;
+            }
+            jumpHeight -= 5;
+            dog.style.bottom = 10 + jumpHeight + "px";
+          }, 20);
+        }
+        jumpHeight += 5;
+        dog.style.bottom = 10 + jumpHeight + "px";
+      }, 20);
     }
 
-    // move obstacles & bones
-    const px = vx * dt;
-    obstacles.forEach((o, i)=>{
-      o.style.right = (parseFloat(o.style.right) + px) + 'px';
-    });
-    bones.forEach((b,i)=>{ b.style.right = (parseFloat(b.style.right) + px) + 'px'; });
-
-    // scoring & cleanup
-    obstacles = obstacles.filter(o=>{
-      const r = parseFloat(o.style.right);
-      if(r > game.clientWidth + 80){ o.remove(); score++; scoreEl.textContent = score; return false; }
-      return true;
-    });
-    bones = bones.filter(b=>{
-      const r = parseFloat(b.style.right);
-      if(r > game.clientWidth + 80){ b.remove(); return false; }
-      return true;
-    });
-
-    // collisions
-    const dogR = rect(dog);
-    for(const o of obstacles){ if(overlap(dogR, rect(o))) { end(); return; } }
-    for(const b of bones){ if(overlap(dogR, rect(b))){ score += 3; scoreEl.textContent = score; b.remove(); bones.splice(bones.indexOf(b),1); break; } }
-
-    requestAnimationFrame(loop);
-  }
-
-  // controls: keyboard and pointer
-  function onKey(e){ if(e.code === 'Space'){ if(e.type==='keydown') pressed = true; else pressed = false; e.preventDefault(); } }
-  window.addEventListener('keydown', onKey);
-  window.addEventListener('keyup', onKey);
-
-  let down = false;
-  function ptr(e){
-    if(e.type==='pointerdown'){ down = true; pressed = true; }
-    if(e.type==='pointerup' || e.type==='pointercancel' || e.type==='pointerleave'){ down = false; pressed = false; }
-  }
-  game.addEventListener('pointerdown', ptr);
-  game.addEventListener('pointerup', ptr);
-  game.addEventListener('pointercancel', ptr);
-  game.addEventListener('pointerleave', ptr);
-
-  playBtn.addEventListener('click', start);
-  startBtn.addEventListener('click', start);
-})();
-</script>
+    setInterval(() => {
+      const dogRect = dog.getBoundingClientRect();
+      const obsRect = obstacle.getBoundingClientRect();
+      if (
+        dogRect.left < obsRect.right &&
+        dogRect.right > obsRect.left &&
+        dogRect.bottom > obsRect.top
+      ) {
+        alert("💥 Game Over! Your score: " + score);
+        score = 0;
+      } else {
+        score++;
+      }
+      scoreDisplay.textContent = "Score: " + score;
+    }, 200);
+  </script>
 </body>
 </html>
